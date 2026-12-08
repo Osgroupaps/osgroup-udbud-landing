@@ -103,3 +103,25 @@ insert into public.udbud_members (user_id, email, name, role)
 select id, lower(email), coalesce(raw_user_meta_data->>'name', ''), 'admin'
 from auth.users where lower(email) = 'jacob@osgroup.dk'
 on conflict (user_id) do update set role = 'admin';
+
+-- ---------- automatisk arkivering af udløbne udbud ----------
+-- Aktive udbud (NYT/VALGT/MATCHET/OPLÆG_GENERERET) arkiveres, når tilbudsfristen er overskredet (dansk tid).
+-- Kører hvert time (5 min over). Tidligere status gemmes i data.prevStatus, så et udbud kan genåbnes.
+-- Udbud med status AFSENDT/VUNDET/TABT røres ikke. osgroup.dk/aabne-stillinger viser kun aktive udbud,
+-- så jobopslaget forsvinder ved næste synkronisering (GitHub Action i osgroup-website).
+create extension if not exists pg_cron;
+create or replace function public.udbud_archive_expired() returns integer
+language plpgsql security definer set search_path = public as $$
+declare n integer;
+begin
+  update public.udbud_docs
+     set data = data || jsonb_build_object('status','ARKIVERET','prevStatus',data->>'status','autoArchived',true,'archivedAt',now())
+   where collection = 'udbud'
+     and coalesce(data->>'status','') in ('NYT','VALGT','MATCHET','OPLÆG_GENERERET','Ny','Under udarbejdelse')
+     and coalesce(data->>'deadline','') ~ '^\d{4}-\d{2}-\d{2}'
+     and left(data->>'deadline',10)::date < (now() at time zone 'Europe/Copenhagen')::date;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+revoke all on function public.udbud_archive_expired() from public, anon, authenticated;
+select cron.schedule('udbud-arkiver-udloebne', '5 * * * *', 'select public.udbud_archive_expired()');
