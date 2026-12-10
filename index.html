@@ -162,7 +162,7 @@ const OLD={"Ny":"NYT","Under udarbejdelse":"VALGT","Afleveret":"AFSENDT","Vundet
 const st=u=>OLD[u.status]||u.status;
 const UF0=()=>({title:"",client:"",loc:"",period:"",deadline:"",ref:"",value:"",must:"",keywords:"",minExp:"",desc:"",notes:""});
 const IC={trash:'<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>',folder:'<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>',"home": "<svg viewBox=\"0 0 24 24\"><rect x=\"3\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"5\" rx=\"1\"/><rect x=\"14\" y=\"12\" width=\"7\" height=\"9\" rx=\"1\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/></svg>", "up": "<svg viewBox=\"0 0 24 24\"><path d=\"M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4\"/></svg>", "doc": "<svg viewBox=\"0 0 24 24\"><path d=\"M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8zM14 3v5h5M9 13h6M9 17h6\"/></svg>", "db": "<svg viewBox=\"0 0 24 24\"><ellipse cx=\"12\" cy=\"5\" rx=\"8\" ry=\"3\"/><path d=\"M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3\"/></svg>", "bag": "<svg viewBox=\"0 0 24 24\"><rect x=\"3\" y=\"7\" width=\"18\" height=\"13\" rx=\"2\"/><path d=\"M8 7V5a2 2 0 012-2h4a2 2 0 012 2v2\"/></svg>"};
-const S={ut:{files:[],f:UF0(),busy:false,msg:"",auto:{}},events:[],imp:null,impBusy:false,pb:null,up:{items:[],sel:null,folder:"",newFolder:"",notes:"",avail:"Ledig nu"},udbud:[],cvs:[],meta:[],view:(location.hash.slice(1)||"overblik"),q:"",fs:"Aktive",fa:"Alle",ff:"Alle",mode:"alle"};
+const S={ut:{files:[],f:UF0(),busy:false,msg:"",auto:{}},events:[],imp:null,impBusy:false,pb:null,up:{items:[],sel:null,folder:"",newFolder:"",notes:"",avail:"Ledig nu",saved:[],used:[]},udbud:[],cvs:[],meta:[],view:(location.hash.slice(1)||"overblik"),q:"",fs:"Aktive",fa:"Alle",ff:"Alle",mode:"alle"};
 let db=null,assets=null,SAMPLE=null,DL=null,PEND=null,CURU=null,CURC=null;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -191,7 +191,9 @@ function render(){
   const act=S.udbud.filter(u=>ACT.includes(st(u)));
   $("#nav").innerHTML=[["overblik","Forside","",IC.home],["upload","CV-upload","",IC.up],["udbudup","Upload udbud","",IC.doc],["cv","CV-bank","",IC.db],["soeg","Søg kandidat","",IC.db],["udbud","Valgte udbud",act.length,IC.bag],["kontakt","Kontaktede kandidater",S.cvs.filter(c=>c.contacted).length,IC.up]].map(([k,l,n,i])=>`<button class="${S.view===k?"on":""}" data-v="${k}">${i}${l}${n!==""&&n>0?`<b>${n}</b>`:""}</button>`).join("");$("#hlogo").src="data:image/png;base64,"+LOGO;
   $("#fl").innerHTML=[...new Set(S.cvs.map(c=>c.folder).filter(Boolean))].map(f=>`<option value="${esc(f)}">`).join("");
+  const ae=document.activeElement,fk=ae&&ae.closest&&ae.closest("#main")?(ae.id?"#"+ae.id:ae.dataset&&ae.dataset.f&&ae.dataset.id?`[data-f="${ae.dataset.f}"][data-id="${ae.dataset.id}"]`:null):null,ss=fk&&"selectionStart"in ae?[ae.selectionStart,ae.selectionEnd]:null;
   $("#main").innerHTML=(!db?`<div class="note">Data gemmes kun midlertidigt i denne visning (ingen delt database tilgængelig).</div>`:"")+({overblik,udbud,cv,upload:upView,udbudup:utView,soeg:soegView,kontakt:kontView,dbg:()=>{const have=new Set(S.cvs.map(c=>c.cvNumber));const miss=[];for(let i=1000;i<=1111;i++)if(!have.has(i))miss.push(i);return `<div class="note" id="dbgout">MISSING:${miss.join(",")} COUNT:${S.cvs.length}</div>`}})[S.view]();
+  if(fk){const el=$(fk);if(el){el.focus();if(ss)try{el.setSelectionRange(ss[0],ss[1])}catch(e){}}}
 }
 function dl(u){const d=days(u.deadline),a=ACT.includes(st(u));
   return `<span class="tag ${d===null?"":d<0?"bad":d<=7?"warn":"pri"}">${d===null?"Ingen frist":d<0?"Overskredet":d===0?"I dag":d+" dage"}</span>`}
@@ -542,24 +544,27 @@ function offerDoc(){
 /* ---------- CV-upload (flere filer) ---------- */
 let UPID=0;
 const upItem=id=>S.up.items.find(i=>i.id===id);
-const UPL={wait:["I kø",""],read:["Læser …","pri"],ok:["Klar","ok"],err:["Fejl","bad"],saved:["Gemt ✓","ok"]};
+const UPL={wait:["I kø",""],read:["Læser …","pri"],ok:["Klar","ok"],q:["Venter på at gemme","pri"],saving:["Gemmer …","pri"],err:["Fejl","bad"],saved:["Gemt ✓","ok"]};
+const upDefFolder=()=>S.up.newFolder.trim()||S.up.folder||"Ukategoriseret";
+function upFolders(){const F=new Set(["Ukategoriseret"]);S.cvs.forEach(c=>{mf(c).forEach(f=>F.add(f));if(c.folder)F.add(c.folder)});S.up.items.forEach(i=>i.folder&&F.add(i.folder));if(S.up.folder)F.add(S.up.folder);return[...F].sort((a,b)=>a==="Ukategoriseret"?-1:b==="Ukategoriseret"?1:a.localeCompare(b,"da"))}
 const nmOf=i=>((i.first||"")+" "+(i.last||"")).trim().toLowerCase();
 function isDup(it){const nm=nmOf(it),nr=+it.nr||0,ix=S.up.items.indexOf(it);
   return S.cvs.some(c=>(nr&&c.cvNumber===nr)||(nm&&String(c.name||"").toLowerCase()===nm))||S.up.items.some((o,k)=>k<ix&&o.status!=="err"&&nm&&nmOf(o)===nm)}
-function newItem(f){return{id:"f"+(++UPID),file:f,status:"wait",include:true,first:"",last:"",title:"",nr:"",issues:[],profile:null,text:""}}
+function newItem(f){return{id:"f"+(++UPID),file:f,status:"wait",include:true,first:"",last:"",title:"",nr:"",folder:upDefFolder(),issues:[],profile:null,text:""}}
 function upRowHtml(i){
-  const[lb,cl]=UPL[i.status],ed=i.status==="ok"||i.status==="saved",dis=i.status==="saved"?"disabled":"";
+  const[lb,cl]=UPL[i.status],ed=["ok","q","saving"].includes(i.status),dis=i.status==="ok"?"":"disabled";
+  const FL=upFolders(),fsel=`<div style="flex:3;min-width:150px"><label style="font-size:11px;margin-bottom:2px">Mappe</label><select data-fold="1" data-id="${i.id}" ${dis} style="padding:6px 8px;font-size:13px">${FL.map(f=>`<option ${f===(i.folder||"Ukategoriseret")?"selected":""}>${esc(f)}</option>`).join("")}<option value="__new">+ Ny mappe …</option></select></div>`;
   const fld=(f,l,ph,w)=>`<div style="flex:${w};min-width:90px"><label style="font-size:11px;margin-bottom:2px">${l}</label><input data-f="${f}" data-id="${i.id}" value="${esc(i[f])}" placeholder="${ph}" ${dis} style="padding:6px 8px;font-size:13px"></div>`;
   const E=i.issues.filter(x=>x.lv==="err").length,W=i.issues.filter(x=>x.lv==="warn").length;
   return `<div class="upr ${S.up.sel===i.id?"on":""}" id="upr-${i.id}" data-up="sel" data-id="${i.id}">
-<div style="display:flex;gap:8px;align-items:center"><span class="tag ${cl}" style="margin:0">${lb}</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600">${esc(i.file?i.file.name:"Indsat tekst")}</span>${i.status!=="read"?`<button class="btn g s" data-up="rm" data-id="${i.id}" title="Fjern">✕</button>`:""}</div>
+<div style="display:flex;gap:8px;align-items:center"><span class="tag ${cl}" style="margin:0">${lb}</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600">${esc(i.file?i.file.name:"Indsat tekst")}</span>${!["read","saving"].includes(i.status)?`<button class="btn g s" data-up="rm" data-id="${i.id}" title="Fjern">✕</button>`:""}</div>
 ${i.err?`<div style="color:var(--bad);font-size:13px;margin-top:4px">${esc(i.err)}</div>`:""}
-${ed?`<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">${fld("first","Fornavn","Fornavn",2)}${fld("last","Efternavn","valgfrit",2)}${fld("title","Titel","fx Bygningskonstruktør",3)}${fld("nr","CV-nr.","auto",1)}</div>
+${ed?`<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">${fld("first","Fornavn","Fornavn",2)}${fld("last","Efternavn","valgfrit",2)}${fld("title","Titel","fx Bygningskonstruktør",3)}${fld("nr","CV-nr.","auto",1)}${fsel}</div>
 <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${i.status==="ok"?`<label style="display:flex;gap:6px;align-items:center;margin:0;font-weight:500;color:var(--tx)"><input type="checkbox" data-inc="1" data-id="${i.id}" ${i.include?"checked":""} style="width:auto"> Gem i CV-banken</label>`:""}${i.dup?`<span class="tag warn">Findes måske allerede</span>`:""}${i.note?`<span class="tag warn">${esc(i.note)}</span>`:""}${E?`<span class="tag bad">${E} fejl</span>`:""}${W?`<span class="tag warn">${W} advarsel${W>1?"er":""}</span>`:""}${i.savedNr?`<span class="tag">${cvn(i.savedNr)}</span>`:""}</div>`:""}</div>`}
-function upRow(id){const el=$("#upr-"+id),it=upItem(id);if(el&&it)el.outerHTML=upRowHtml(it)}
+function upRow(id){const el=$("#upr-"+id),it=upItem(id);if(!el)return;if(!it)return el.remove();const ae=document.activeElement,fk=ae&&el.contains(ae)&&ae.dataset?ae.dataset.f:null,ss=fk&&"selectionStart"in ae?[ae.selectionStart,ae.selectionEnd]:null;el.outerHTML=upRowHtml(it);if(fk){const n=$(`[data-f="${fk}"][data-id="${id}"]`);if(n&&!n.disabled){n.focus();if(ss)try{n.setSelectionRange(ss[0],ss[1])}catch(e){}}}}
 function upActHtml(){
-  const U=S.up,ready=U.items.filter(i=>i.status==="ok"&&i.include).length,busy=U.items.filter(i=>i.status==="wait"||i.status==="read").length,saved=U.items.filter(i=>i.status==="saved").length;
-  return `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px"><button class="btn" data-up="save" ${(!ready||busy||U.saving)?"disabled":""}>${U.saving?"Gemmer …":ready?`Gem ${ready} CV${ready===1?"":"’er"} i CV-banken`:"Gem i CV-banken"}</button>${U.items.some(i=>["saved","err"].includes(i.status))?`<button class="btn g" data-up="clear">Ryd gemte og fejlede</button>`:""}${busy?`<span style="color:var(--mut);font-size:13px">Læser filer … ${busy} tilbage</span>`:""}</div>${saved?`<div class="note" style="margin-top:12px;background:var(--okl);color:var(--ok)">✓ ${saved} CV${saved===1?"":"’er"} gemt. <a href="#cv" style="color:inherit;font-weight:600">Gå til CV-banken</a></div>`:""}`}
+  const U=S.up,ready=U.items.filter(i=>i.status==="ok"&&i.include).length,busy=U.items.filter(i=>i.status==="wait"||i.status==="read").length,saving=U.items.filter(i=>i.status==="q"||i.status==="saving").length,saved=U.saved.length;
+  return `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px"><button class="btn" data-up="save" ${ready?"":"disabled"}>${ready?`Gem ${ready} CV${ready===1?"":"’er"} i CV-banken`:"Gem i CV-banken"}</button>${U.items.some(i=>i.status==="err")?`<button class="btn g" data-up="clear">Ryd fejlede</button>`:""}${busy?`<span style="color:var(--mut);font-size:13px">Læser filer … ${busy} tilbage</span>`:""}${saving?`<span style="color:var(--mut);font-size:13px">Gemmer … ${saving} tilbage</span>`:""}</div><div style="color:var(--mut);font-size:13px;margin-top:6px">Du kan slippe flere CV’er i feltet, mens de forrige læses og gemmes.</div>${saved?`<div class="note" style="margin-top:12px;background:var(--okl);color:var(--ok)">✓ ${saved} CV${saved===1?"":"’er"} gemt: ${U.saved.slice(-8).map(x=>esc(x.name)+" ("+cvn(x.nr)+", "+esc(x.folder)+")").join(" · ")}${saved>8?" …":""} <a href="#cv" style="color:inherit;font-weight:600">Gå til CV-banken</a> <button class="btn g s" data-up="clrsaved" style="margin-left:6px">Skjul</button></div>`:""}`}
 function upRefresh(){const a=$("#upAct");if(a)a.innerHTML=upActHtml()}
 function upPrev(){
   const it=upItem(S.up.sel),p=(it&&it.profile)||{},nm=(it&&it.first)||"Fornavn",tt=(it&&it.title)||"Teknisk konsulent";
@@ -572,13 +577,14 @@ function upPrev(){
   }else if(!it)h+=`<p style="color:var(--mut);font-size:14px;margin-top:14px">Forhåndsvisning og CV-tjek vises her, når du har valgt en fil.</p>`;
   return h}
 function upView(){
-  const U=S.up,F=[...new Set(S.cvs.map(c=>c.folder).filter(Boolean))].sort();
+  const U=S.up,F=upFolders();
   return `<h1>CV-upload</h1><p class="sub">Slip flere CV’er ad gangen. Navn, titel og kompetencer udfyldes automatisk – tjek, ret og gem i CV-banken.</p>
 <div class="upg"><div class="card">
 <label class="drop" id="upDrop" style="display:block;padding:34px 14px"><div style="font-size:26px;color:var(--tx)">⬆</div><b style="color:var(--tx)">Slip CV-filer her eller klik for at vælge</b><div style="font-size:13px;margin-top:4px">PDF, DOCX eller TXT, højst 20 MB pr. fil. Du kan slippe flere filer ad gangen. Gamle .doc-filer skal konverteres først.</div><input id="upF" type="file" multiple accept=".pdf,.docx,.txt,.md" hidden></label>
 <div id="upItems">${U.items.map(upRowHtml).join("")}</div>
-<div class="card" style="margin-top:14px;background:var(--bg);box-shadow:none"><b style="font-size:14px">Mappeplacering</b><div style="color:var(--mut);font-size:13px;margin-bottom:8px">Gælder alle CV’er i denne omgang. Uden mappe lægges de i “Ukategoriseret”.</div>
-<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><label>Eksisterende mappe</label><select id="upFold"><option value="">Ukategoriseret</option>${F.map(f=>`<option ${f===U.folder?"selected":""}>${esc(f)}</option>`).join("")}</select></div><div><label>Ny mappe</label><input id="upNew" value="${esc(U.newFolder)}" placeholder="fx Projektleder / Sjælland"></div></div>
+<div class="card" style="margin-top:14px;background:var(--bg);box-shadow:none"><b style="font-size:14px">Standardmappe</b><div style="color:var(--mut);font-size:13px;margin-bottom:8px">Bruges som udgangspunkt for nye filer. Du kan vælge en anden mappe på hvert enkelt CV i listen.</div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><label>Eksisterende mappe</label><select id="upFold"><option value="">Ukategoriseret</option>${F.filter(f=>f!=="Ukategoriseret").map(f=>`<option ${f===U.folder?"selected":""}>${esc(f)}</option>`).join("")}</select></div><div><label>Ny mappe</label><input id="upNew" value="${esc(U.newFolder)}" placeholder="fx Projektleder / Sjælland"></div></div>
+${U.items.some(i=>i.status==="ok")?`<button class="btn g s" data-up="applyf" style="margin-top:8px">Brug standardmappen på alle klar-CV’er</button>`:""}
 <div style="margin-top:10px;max-width:50%"><label>Tilgængelighed</label><select id="upAv">${["Ledig nu","Ledig inden for 3 mdr.","Optaget"].map(a=>`<option ${a===U.avail?"selected":""}>${a}</option>`).join("")}</select></div></div>
 <div style="margin-top:14px"><label>CV-tekst / noter</label><textarea id="upNotes" rows="4" placeholder="Indsæt CV-tekst, hvis filen er svær at læse. Tryk derefter på “Læs indsat tekst”.">${esc(U.notes)}</textarea><button class="btn g s" data-up="paste" style="margin-top:6px">Læs indsat tekst som CV</button></div>
 <div id="upAct">${upActHtml()}</div></div>
@@ -615,30 +621,38 @@ async function upFile(f){
   if(!f||!assets)return{};
   try{const r=await assets.upload(f);return{fileId:r.id,fileName:f.name}}catch(e){return{fileErr:e.message||e.code||"upload fejlede"}}
 }
-async function upSave(){
-  const U=S.up,todo=U.items.filter(i=>i.status==="ok"&&i.include);if(!todo.length||U.saving)return;
+function upSave(){
+  const U=S.up,todo=U.items.filter(i=>i.status==="ok"&&i.include);if(!todo.length)return;
   const bad=todo.find(i=>!(i.first||"").trim()||!(i.title||"").trim());
   if(bad){U.sel=bad.id;render();return alert("Udfyld fornavn og titel på alle CV’er, der skal gemmes.")}
-  U.saving=true;upRefresh();
-  const folder=U.newFolder.trim()||U.folder||"Ukategoriseret";
-  const used=new Set(S.cvs.map(c=>c.cvNumber).filter(Boolean));
-  let maxN=Math.max(S.meta.find(x=>x.id==="cvcounter")?.n||0,...S.cvs.map(c=>c.cvNumber||0));
-  for(const it of todo){
+  todo.forEach(i=>{i.status="q";upRow(i.id)});upRefresh();saveQueue();
+}
+async function saveQueue(){
+  const U=S.up;if(U.saving)return;U.saving=true;
+  try{for(;;){
+    const it=U.items.find(i=>i.status==="q");if(!it)break;
+    it.status="saving";upRow(it.id);upRefresh();
     try{
-      let n=+it.nr||0;if(!n||used.has(n))n=++maxN;used.add(n);maxN=Math.max(maxN,n);
+      const used=new Set([...S.cvs.map(c=>c.cvNumber).filter(Boolean),...U.used]);
+      let n=+it.nr||0;if(!n||used.has(n))n=Math.max(S.meta.find(x=>x.id==="cvcounter")?.n||0,...used,0)+1;U.used.push(n);
+      const folder=(it.folder||"").trim()||"Ukategoriseret";
       const p={...(it.profile||{}),firstName:it.first.trim(),lastName:(it.last||"").trim(),title:it.title.trim()},f=await upFile(it.file);
-      await add("cvs",{cvNumber:n,name:[p.firstName,p.lastName].filter(Boolean).join(" "),role:p.title,exp:+p.experienceYears||0,avail:U.avail,folder,geo:p.geography||"",skills:(p.skills||[]).join(", "),bio:p.summary||"",profile:JSON.stringify(p),text:String(it.text||"").slice(0,20000),...f});
-      it.status="saved";it.savedNr=n;if(f.fileErr)it.note="Originalfilen blev ikke gemt";
+      const name=[p.firstName,p.lastName].filter(Boolean).join(" ");
+      await add("cvs",{cvNumber:n,name,role:p.title,exp:+p.experienceYears||0,avail:U.avail,folder,geo:p.geography||"",skills:(p.skills||[]).join(", "),bio:p.summary||"",profile:JSON.stringify(p),text:String(it.text||"").slice(0,20000),...f});
+      try{await bump(n)}catch(e){}
+      U.saved.push({name,nr:n,folder});
+      if(f.fileErr){it.status="err";it.err="CV "+n+" er gemt, men originalfilen blev ikke gemt ("+f.fileErr+")."}
+      else{U.items=U.items.filter(x=>x!==it);if(U.sel===it.id){U.sel=(U.items[0]||{}).id||null;const pv=$("#upPrev");if(pv)pv.innerHTML=upPrev()}}
     }catch(e){it.status="err";it.err="Kunne ikke gemme: "+(e.message||e.code||"fejl")}
-    upRow(it.id);
-  }
-  try{await bump(maxN)}catch(e){}
-  U.saving=false;upRefresh();
+    upRow(it.id);upRefresh();
+  }}finally{U.saving=false;upRefresh()}
 }
 function upAct(t){
   const a=t.dataset.up,id=t.dataset.id,U=S.up;
   if(a==="sel"){U.sel=id;document.querySelectorAll(".upr").forEach(r=>r.classList.toggle("on",r.id==="upr-"+id));$("#upPrev").innerHTML=upPrev()}
   else if(a==="rm"){U.items=U.items.filter(i=>i.id!==id);if(U.sel===id)U.sel=(U.items[0]||{}).id||null;render()}
+  else if(a==="clrsaved"){U.saved=[];upRefresh()}
+  else if(a==="applyf"){const d=upDefFolder();U.items.forEach(i=>{if(i.status==="ok"){i.folder=d;upRow(i.id)}})}
   else if(a==="clear"){U.items=U.items.filter(i=>!["saved","err"].includes(i.status));if(!upItem(U.sel))U.sel=(U.items[0]||{}).id||null;render()}
   else if(a==="paste"){const tx=U.notes.trim();if(tx.length<80)return alert("Indsæt mere CV-tekst først.");const it=newItem(null);it.rawText=tx;U.items.push(it);U.sel=it.id;U.notes="";render();runQueue()}
   else if(a==="save")upSave();
@@ -649,7 +663,9 @@ document.addEventListener("input",e=>{const t=e.target;
 document.addEventListener("change",e=>{const t=e.target;
   if(t.id==="upF"){const fl=[...t.files];t.value="";addFiles(fl)}
   else if(t.id==="upFold")S.up.folder=t.value;else if(t.id==="upAv")S.up.avail=t.value;
-  else if(t.dataset&&t.dataset.inc){const it=upItem(t.dataset.id);if(it){it.include=t.checked;upRefresh()}}});
+  else if(t.dataset&&t.dataset.inc){const it=upItem(t.dataset.id);if(it){it.include=t.checked;upRefresh()}}
+  else if(t.dataset&&t.dataset.fold){const it=upItem(t.dataset.id);if(!it)return;
+    if(t.value==="__new"){const n=(prompt("Navn på ny mappe")||"").trim();if(n)it.folder=n;upRow(it.id)}else it.folder=t.value}});
 document.addEventListener("dragover",e=>{if(e.target.closest&&e.target.closest("#upDrop")){e.preventDefault();$("#upDrop").classList.add("on")}});
 document.addEventListener("dragleave",e=>{if(e.target.closest&&e.target.closest("#upDrop"))$("#upDrop").classList.remove("on")});
 document.addEventListener("drop",e=>{const d=e.target.closest&&e.target.closest("#upDrop");if(d){e.preventDefault();d.classList.remove("on");addFiles(e.dataTransfer.files)}});
