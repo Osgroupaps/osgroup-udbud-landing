@@ -600,14 +600,19 @@ function addFiles(fl){
   if(!upItem(S.up.sel))S.up.sel=S.up.items[0].id;
   render();runQueue();
 }
-async function runQueue(){
-  if(S.up.running)return;S.up.running=true;
-  try{for(;;){
+const UP_READ=4,UP_SAVE=3;
+async function aiRetry(fn){for(let k=0;;k++){try{return await fn()}catch(e){const m=String(e&&e.message||e);if(k<3&&/429|rate|overload|529|busy|timeout|travl/i.test(m)){await new Promise(r=>setTimeout(r,2000*(k+1)+Math.random()*1000));continue}throw e}}}
+function runQueue(){
+  const U=S.up;U.readers=U.readers||0;
+  while(U.readers<UP_READ&&U.items.some(i=>i.status==="wait")){U.readers++;readWorker().finally(()=>{U.readers--;upRefresh()})}
+}
+async function readWorker(){
+  for(;;){
     const it=S.up.items.find(i=>i.status==="wait");if(!it)break;
     it.status="read";upRow(it.id);upRefresh();
     try{
       if(!SAMPLE)throw new Error("Automatisk udtræk er ikke tilgængeligt");
-      const r=await extractCv(it.file,it.file?null:it.rawText),p=r.profile||{};
+      const r=await aiRetry(()=>extractCv(it.file,it.file?null:it.rawText)),p=r.profile||{};
       it.profile=p;it.text=r.text||"";it.first=p.firstName||"";it.last=p.lastName||"";it.title=p.title||"";it.nr=p.cvNumber||"";it.issues=checkCv(p);it.status="ok";
     }catch(e){
       try{ // reservevej: gem teksten, og lad brugeren udfylde felterne
@@ -617,7 +622,7 @@ async function runQueue(){
     }
     if(it.status==="ok")it.dup=!!dupOf(it);
     upRow(it.id);if(S.up.sel===it.id&&$("#upPrev"))$("#upPrev").innerHTML=upPrev();upRefresh();
-  }}finally{S.up.running=false;upRefresh()}
+  }
 }
 async function upFile(f){
   if(!f||!assets)return{};
@@ -629,14 +634,21 @@ function upSave(){
   if(bad.length){U.sel=bad[0].id;render();return alert("Disse CV’er mangler "+bad.map(i=>(!(i.first||"").trim()?"fornavn":"")+(!(i.first||"").trim()&&!(i.title||"").trim()?" og ":"")+(!(i.title||"").trim()?"titel":"")+" ("+(i.file?i.file.name:"indsat tekst")+")").join(", ")+". Udfyld felterne og tryk Gem igen.")}
   todo.forEach(i=>{i.status="q";upRow(i.id)});upRefresh();saveQueue();
 }
-async function saveQueue(){
-  const U=S.up;if(U.saving)return;U.saving=true;
-  try{for(;;){
-    const it=U.items.find(i=>i.status==="q");if(!it)break;
+function saveQueue(){
+  const U=S.up;U.savers=U.savers||0;
+  while(U.savers<UP_SAVE&&U.items.some(i=>i.status==="q")){U.savers++;U.saving=true;saveWorker().finally(async()=>{if(--U.savers===0){U.saving=false;if(U.used.length)try{await bump(Math.max(...U.used))}catch(e){}}upRefresh()})}
+}
+async function saveWorker(){
+  const U=S.up;
+  for(;;){ // samme navn gemmes aldrig samtidig, så dubletter erstattes korrekt
+    const busyNm=new Set(U.items.filter(i=>i.status==="saving").map(nmOf));
+    const it=U.items.find(i=>i.status==="q"&&!busyNm.has(nmOf(i)));if(!it){if(U.items.some(i=>i.status==="q")){await new Promise(r=>setTimeout(r,300));continue}break}
     it.status="saving";it.err="";upRow(it.id);upRefresh();
     try{
-      const old=dupOf(it),used=new Set([...S.cvs.map(c=>c.cvNumber).filter(Boolean),...U.used]);
+      U.resv=U.resv||new Set();
+      const old=dupOf(it),used=new Set([...S.cvs.map(c=>c.cvNumber).filter(Boolean),...U.used,...U.resv]);
       let n=old?old.cvNumber:(+it.nr||0);if(!old&&(!n||used.has(n)))n=Math.max(S.meta.find(x=>x.id==="cvcounter")?.n||0,...used,0)+1;
+      it.resv=n;U.resv.add(n);
       const folder=(it.folder||"").trim()||"Ukategoriseret";
       const p={...(it.profile||{}),firstName:it.first.trim(),lastName:(it.last||"").trim(),title:it.title.trim()},f=await upFile(it.file);
       const name=[p.firstName,p.lastName].filter(Boolean).join(" ");
@@ -646,12 +658,12 @@ async function saveQueue(){
         ["contacted","contactedAt","created"].forEach(k=>{if(old[k]!==undefined)rec[k]=old[k]});rec.updated=Date.now();
         if(db)await db.doc("cvs/"+old.id).set(rec);else{Object.keys(old).forEach(k=>k!=="id"&&delete old[k]);Object.assign(old,rec);render()}
       }else await add("cvs",rec);
-      U.used.push(n);try{await bump(n)}catch(e){}
+      U.used.push(n);
       U.saved.push({name,nr:n,folder,repl:!!old});
       {U.items=U.items.filter(x=>x!==it);if(U.sel===it.id){U.sel=(U.items[0]||{}).id||null;const pv=$("#upPrev");if(pv)pv.innerHTML=upPrev()}}
-    }catch(e){it.status="ok";it.err="Kunne ikke gemme: "+(e.message||e.code||"ukendt fejl")+". Tryk Gem for at prøve igen."}
-    upRow(it.id);upRefresh();
-  }}finally{U.saving=false;upRefresh()}
+    }catch(e){U.resv.delete(it.resv);it.status="ok";it.err="Kunne ikke gemme: "+(e.message||e.code||"ukendt fejl")+". Tryk Gem for at prøve igen."}
+    U.resv.delete(it.resv);upRow(it.id);upRefresh();
+  }
 }
 function upAct(t){
   const a=t.dataset.up,id=t.dataset.id,U=S.up;
