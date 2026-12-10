@@ -548,6 +548,7 @@ const UPL={wait:["I kø",""],read:["Læser …","pri"],ok:["Klar","ok"],q:["Vent
 const upDefFolder=()=>S.up.newFolder.trim()||S.up.folder||"Ukategoriseret";
 function upFolders(){const F=new Set(["Ukategoriseret"]);S.cvs.forEach(c=>{mf(c).forEach(f=>F.add(f));if(c.folder)F.add(c.folder)});S.up.items.forEach(i=>i.folder&&F.add(i.folder));if(S.up.folder)F.add(S.up.folder);return[...F].sort((a,b)=>a==="Ukategoriseret"?-1:b==="Ukategoriseret"?1:a.localeCompare(b,"da"))}
 const nmOf=i=>((i.first||"")+" "+(i.last||"")).trim().toLowerCase();
+function dupOf(it){const nm=nmOf(it),nr=+it.nr||0;return(nr&&S.cvs.find(c=>c.cvNumber===nr))||(nm&&S.cvs.find(c=>String(c.name||"").trim().toLowerCase()===nm))||null}
 function isDup(it){const nm=nmOf(it),nr=+it.nr||0,ix=S.up.items.indexOf(it);
   return S.cvs.some(c=>(nr&&c.cvNumber===nr)||(nm&&String(c.name||"").toLowerCase()===nm))||S.up.items.some((o,k)=>k<ix&&o.status!=="err"&&nm&&nmOf(o)===nm)}
 function newItem(f){return{id:"f"+(++UPID),file:f,status:"wait",include:true,first:"",last:"",title:"",nr:"",folder:upDefFolder(),issues:[],profile:null,text:""}}
@@ -558,13 +559,14 @@ function upRowHtml(i){
   const E=i.issues.filter(x=>x.lv==="err").length,W=i.issues.filter(x=>x.lv==="warn").length;
   return `<div class="upr ${S.up.sel===i.id?"on":""}" id="upr-${i.id}" data-up="sel" data-id="${i.id}">
 <div style="display:flex;gap:8px;align-items:center"><span class="tag ${cl}" style="margin:0">${lb}</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600">${esc(i.file?i.file.name:"Indsat tekst")}</span>${!["read","saving"].includes(i.status)?`<button class="btn g s" data-up="rm" data-id="${i.id}" title="Fjern">✕</button>`:""}</div>
-${i.err?`<div style="color:var(--bad);font-size:13px;margin-top:4px">${esc(i.err)}</div>`:""}
+${i.err?`<div style="color:var(--bad);font-size:13px;margin-top:4px"><b>Fejl:</b> ${esc(i.err)}</div>`:""}
 ${ed?`<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">${fld("first","Fornavn","Fornavn",2)}${fld("last","Efternavn","valgfrit",2)}${fld("title","Titel","fx Bygningskonstruktør",3)}${fld("nr","CV-nr.","auto",1)}${fsel}</div>
-<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${i.status==="ok"?`<label style="display:flex;gap:6px;align-items:center;margin:0;font-weight:500;color:var(--tx)"><input type="checkbox" data-inc="1" data-id="${i.id}" ${i.include?"checked":""} style="width:auto"> Gem i CV-banken</label>`:""}${i.dup?`<span class="tag warn">Findes måske allerede</span>`:""}${i.note?`<span class="tag warn">${esc(i.note)}</span>`:""}${E?`<span class="tag bad">${E} fejl</span>`:""}${W?`<span class="tag warn">${W} advarsel${W>1?"er":""}</span>`:""}${i.savedNr?`<span class="tag">${cvn(i.savedNr)}</span>`:""}</div>`:""}</div>`}
+<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${(()=>{const d=dupOf(i);return d?`<span class="tag warn">Erstatter ${cvn(d.cvNumber)} · ${esc(d.name||"")}</span>`:""})()}${i.note?`<span class="tag warn">${esc(i.note)}</span>`:""}</div>
+${E||W?`<div style="margin-top:6px;font-size:13px">${i.issues.filter(x=>x.lv!=="info").map(x=>`<div style="color:${x.lv==="err"?"var(--bad)":"var(--warn,#b45309)"};padding:1px 0">${x.lv==="err"?"✗ Fejl":"⚠ Advarsel"}: ${esc(x.t)}</div>`).join("")}</div>`:""}`:""}</div>`}
 function upRow(id){const el=$("#upr-"+id),it=upItem(id);if(!el)return;if(!it)return el.remove();const ae=document.activeElement,fk=ae&&el.contains(ae)&&ae.dataset?ae.dataset.f:null,ss=fk&&"selectionStart"in ae?[ae.selectionStart,ae.selectionEnd]:null;el.outerHTML=upRowHtml(it);if(fk){const n=$(`[data-f="${fk}"][data-id="${id}"]`);if(n&&!n.disabled){n.focus();if(ss)try{n.setSelectionRange(ss[0],ss[1])}catch(e){}}}}
 function upActHtml(){
-  const U=S.up,ready=U.items.filter(i=>i.status==="ok"&&i.include).length,busy=U.items.filter(i=>i.status==="wait"||i.status==="read").length,saving=U.items.filter(i=>i.status==="q"||i.status==="saving").length,saved=U.saved.length;
-  return `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px"><button class="btn" data-up="save" ${ready?"":"disabled"}>${ready?`Gem ${ready} CV${ready===1?"":"’er"} i CV-banken`:"Gem i CV-banken"}</button>${U.items.some(i=>i.status==="err")?`<button class="btn g" data-up="clear">Ryd fejlede</button>`:""}${busy?`<span style="color:var(--mut);font-size:13px">Læser filer … ${busy} tilbage</span>`:""}${saving?`<span style="color:var(--mut);font-size:13px">Gemmer … ${saving} tilbage</span>`:""}</div><div style="color:var(--mut);font-size:13px;margin-top:6px">Du kan slippe flere CV’er i feltet, mens de forrige læses og gemmes.</div>${saved?`<div class="note" style="margin-top:12px;background:var(--okl);color:var(--ok)">✓ ${saved} CV${saved===1?"":"’er"} gemt: ${U.saved.slice(-8).map(x=>esc(x.name)+" ("+cvn(x.nr)+", "+esc(x.folder)+")").join(" · ")}${saved>8?" …":""} <a href="#cv" style="color:inherit;font-weight:600">Gå til CV-banken</a> <button class="btn g s" data-up="clrsaved" style="margin-left:6px">Skjul</button></div>`:""}`}
+  const U=S.up,ready=U.items.filter(i=>i.status==="ok").length,busy=U.items.filter(i=>i.status==="wait"||i.status==="read").length,saving=U.items.filter(i=>i.status==="q"||i.status==="saving").length,saved=U.saved.length;
+  return `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px"><button class="btn" data-up="save" ${ready?"":"disabled"}>${ready?`Gem ${ready} CV${ready===1?"":"’er"} i CV-banken`:"Gem i CV-banken"}</button>${U.items.some(i=>i.status==="err")?`<button class="btn g" data-up="clear">Ryd fejlede</button>`:""}${busy?`<span style="color:var(--mut);font-size:13px">Læser filer … ${busy} tilbage</span>`:""}${saving?`<span style="color:var(--mut);font-size:13px">Gemmer … ${saving} tilbage</span>`:""}</div><div style="color:var(--mut);font-size:13px;margin-top:6px">Du kan slippe flere CV’er i feltet, mens de forrige læses og gemmes.</div>${saved?`<div class="note" style="margin-top:12px;background:var(--okl);color:var(--ok)">✓ ${saved} CV${saved===1?"":"’er"} gemt: ${U.saved.slice(-8).map(x=>esc(x.name)+" ("+cvn(x.nr)+", "+esc(x.folder)+(x.repl?", erstattede det gamle":"")+")").join(" · ")}${saved>8?" …":""} <a href="#cv" style="color:inherit;font-weight:600">Gå til CV-banken</a> <button class="btn g s" data-up="clrsaved" style="margin-left:6px">Skjul</button></div>`:""}`}
 function upRefresh(){const a=$("#upAct");if(a)a.innerHTML=upActHtml()}
 function upPrev(){
   const it=upItem(S.up.sel),p=(it&&it.profile)||{},nm=(it&&it.first)||"Fornavn",tt=(it&&it.title)||"Teknisk konsulent";
@@ -610,10 +612,10 @@ async function runQueue(){
     }catch(e){
       try{ // reservevej: gem teksten, og lad brugeren udfylde felterne
         it.text=it.file?(await fileText(it.file,1)).text:(it.rawText||"");it.profile={};it.status="ok";
-        it.note="Udtræk mislykkedes – udfyld navn og titel";it.issues=[]
+        it.note="Automatisk udtræk mislykkedes ("+(e.message||e.code||"ukendt fejl")+") – udfyld navn og titel";it.issues=[]
       }catch(e2){it.status="err";it.err=e2.message||"Filen kunne ikke læses."}
     }
-    if(it.status==="ok"){it.dup=isDup(it);if(it.dup)it.include=false}
+    if(it.status==="ok")it.dup=!!dupOf(it);
     upRow(it.id);if(S.up.sel===it.id&&$("#upPrev"))$("#upPrev").innerHTML=upPrev();upRefresh();
   }}finally{S.up.running=false;upRefresh()}
 }
@@ -622,28 +624,32 @@ async function upFile(f){
   try{const r=await assets.upload(f);return{fileId:r.id,fileName:f.name}}catch(e){return{fileErr:e.message||e.code||"upload fejlede"}}
 }
 function upSave(){
-  const U=S.up,todo=U.items.filter(i=>i.status==="ok"&&i.include);if(!todo.length)return;
-  const bad=todo.find(i=>!(i.first||"").trim()||!(i.title||"").trim());
-  if(bad){U.sel=bad.id;render();return alert("Udfyld fornavn og titel på alle CV’er, der skal gemmes.")}
+  const U=S.up,todo=U.items.filter(i=>i.status==="ok");if(!todo.length)return;
+  const bad=todo.filter(i=>!(i.first||"").trim()||!(i.title||"").trim());
+  if(bad.length){U.sel=bad[0].id;render();return alert("Disse CV’er mangler "+bad.map(i=>(!(i.first||"").trim()?"fornavn":"")+(!(i.first||"").trim()&&!(i.title||"").trim()?" og ":"")+(!(i.title||"").trim()?"titel":"")+" ("+(i.file?i.file.name:"indsat tekst")+")").join(", ")+". Udfyld felterne og tryk Gem igen.")}
   todo.forEach(i=>{i.status="q";upRow(i.id)});upRefresh();saveQueue();
 }
 async function saveQueue(){
   const U=S.up;if(U.saving)return;U.saving=true;
   try{for(;;){
     const it=U.items.find(i=>i.status==="q");if(!it)break;
-    it.status="saving";upRow(it.id);upRefresh();
+    it.status="saving";it.err="";upRow(it.id);upRefresh();
     try{
-      const used=new Set([...S.cvs.map(c=>c.cvNumber).filter(Boolean),...U.used]);
-      let n=+it.nr||0;if(!n||used.has(n))n=Math.max(S.meta.find(x=>x.id==="cvcounter")?.n||0,...used,0)+1;U.used.push(n);
+      const old=dupOf(it),used=new Set([...S.cvs.map(c=>c.cvNumber).filter(Boolean),...U.used]);
+      let n=old?old.cvNumber:(+it.nr||0);if(!old&&(!n||used.has(n)))n=Math.max(S.meta.find(x=>x.id==="cvcounter")?.n||0,...used,0)+1;
       const folder=(it.folder||"").trim()||"Ukategoriseret";
       const p={...(it.profile||{}),firstName:it.first.trim(),lastName:(it.last||"").trim(),title:it.title.trim()},f=await upFile(it.file);
       const name=[p.firstName,p.lastName].filter(Boolean).join(" ");
-      await add("cvs",{cvNumber:n,name,role:p.title,exp:+p.experienceYears||0,avail:U.avail,folder,geo:p.geography||"",skills:(p.skills||[]).join(", "),bio:p.summary||"",profile:JSON.stringify(p),text:String(it.text||"").slice(0,20000),...f});
-      try{await bump(n)}catch(e){}
-      U.saved.push({name,nr:n,folder});
-      if(f.fileErr){it.status="err";it.err="CV "+n+" er gemt, men originalfilen blev ikke gemt ("+f.fileErr+")."}
-      else{U.items=U.items.filter(x=>x!==it);if(U.sel===it.id){U.sel=(U.items[0]||{}).id||null;const pv=$("#upPrev");if(pv)pv.innerHTML=upPrev()}}
-    }catch(e){it.status="err";it.err="Kunne ikke gemme: "+(e.message||e.code||"fejl")}
+      if(f.fileErr)throw new Error("Originalfilen kunne ikke uploades: "+f.fileErr);
+      const rec={cvNumber:n,name,role:p.title,exp:+p.experienceYears||0,avail:U.avail,folder,geo:p.geography||"",skills:(p.skills||[]).join(", "),bio:p.summary||"",profile:JSON.stringify(p),text:String(it.text||"").slice(0,20000),...f};
+      if(old){ // erstat det gamle CV: samme id og CV-nr., behold kontakt-markering
+        ["contacted","contactedAt","created"].forEach(k=>{if(old[k]!==undefined)rec[k]=old[k]});rec.updated=Date.now();
+        if(db)await db.doc("cvs/"+old.id).set(rec);else{Object.keys(old).forEach(k=>k!=="id"&&delete old[k]);Object.assign(old,rec);render()}
+      }else await add("cvs",rec);
+      U.used.push(n);try{await bump(n)}catch(e){}
+      U.saved.push({name,nr:n,folder,repl:!!old});
+      {U.items=U.items.filter(x=>x!==it);if(U.sel===it.id){U.sel=(U.items[0]||{}).id||null;const pv=$("#upPrev");if(pv)pv.innerHTML=upPrev()}}
+    }catch(e){it.status="ok";it.err="Kunne ikke gemme: "+(e.message||e.code||"ukendt fejl")+". Tryk Gem for at prøve igen."}
     upRow(it.id);upRefresh();
   }}finally{U.saving=false;upRefresh()}
 }
